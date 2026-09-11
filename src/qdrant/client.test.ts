@@ -12,6 +12,8 @@ const mockClient = {
   retrieve: vi.fn().mockResolvedValue([]),
   delete: vi.fn().mockResolvedValue({}),
   query: vi.fn().mockResolvedValue({ points: [] }),
+  updateCollectionAliases: vi.fn().mockResolvedValue({}),
+  getAliases: vi.fn().mockResolvedValue({ aliases: [] }),
 };
 
 vi.mock("@qdrant/js-client-rest", () => ({
@@ -46,6 +48,8 @@ describe("QdrantManager", () => {
     mockClient.retrieve.mockReset().mockResolvedValue([]);
     mockClient.delete.mockReset().mockResolvedValue({});
     mockClient.query.mockReset().mockResolvedValue({ points: [] });
+    mockClient.updateCollectionAliases.mockReset().mockResolvedValue({});
+    mockClient.getAliases.mockReset().mockResolvedValue({ aliases: [] });
     vi.mocked(QdrantClient).mockClear();
     manager = new QdrantManager("http://localhost:6333");
   });
@@ -1017,6 +1021,50 @@ describe("QdrantManager", () => {
       await expect(manager.addPointsWithSparse("test-collection", points)).rejects.toThrow(
         'Failed to add points with sparse vectors to collection "test-collection": Unexpected error'
       );
+    });
+  });
+
+  describe("collection aliases", () => {
+    it("should create an alias pointing at a collection", async () => {
+      await manager.createCollectionAlias("alias-name", "collection-name");
+
+      expect(mockClient.updateCollectionAliases).toHaveBeenCalledWith({
+        actions: [
+          {
+            create_alias: {
+              collection_name: "collection-name",
+              alias_name: "alias-name",
+            },
+          },
+        ],
+      });
+    });
+
+    it("should delete an alias", async () => {
+      await manager.deleteCollectionAlias("alias-name");
+
+      expect(mockClient.updateCollectionAliases).toHaveBeenCalledWith({
+        actions: [{ delete_alias: { alias_name: "alias-name" } }],
+      });
+    });
+
+    it("should resolve an alias to its collection", async () => {
+      mockClient.getAliases.mockResolvedValue({
+        aliases: [
+          { alias_name: "other", collection_name: "other-collection" },
+          { alias_name: "alias-name", collection_name: "collection-name" },
+        ],
+      });
+
+      await expect(manager.getAliasTarget("alias-name")).resolves.toBe("collection-name");
+    });
+
+    it("should return null when the name is not an alias", async () => {
+      mockClient.getAliases.mockResolvedValue({
+        aliases: [{ alias_name: "other", collection_name: "other-collection" }],
+      });
+
+      await expect(manager.getAliasTarget("collection-name")).resolves.toBeNull();
     });
   });
 });
