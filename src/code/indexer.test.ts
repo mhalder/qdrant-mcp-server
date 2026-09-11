@@ -1,12 +1,19 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CODE_EXTENSIONS, DEFAULT_IGNORE_PATTERNS } from "./config.js";
 import { CodeIndexer } from "./indexer.js";
 import type { CodeConfig } from "./types.js";
+
+let stubbedHome = tmpdir();
+
+vi.mock("node:os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:os")>();
+  return { ...actual, homedir: () => stubbedHome };
+});
 
 vi.mock("../logger.js", () => ({
   default: {
@@ -193,5 +200,66 @@ describe("CodeIndexer alias-aware collection handling", () => {
 
     expect(qdrant.createCollectionAlias).toHaveBeenCalledWith(remote, legacy);
     expect(aliases.get(remote)).toBe(legacy);
+  });
+
+  it("resolves to the remote name when neither collection exists yet", async () => {
+    const { repoPath, remote } = await makeGitRepo();
+    const qdrant = makeQdrant(new Set(), new Map());
+
+    const indexer = new CodeIndexer(qdrant as any, embeddings as any, config);
+    const status = await indexer.getIndexStatus(repoPath);
+
+    expect(qdrant.createCollectionAlias).not.toHaveBeenCalled();
+    expect(qdrant.collectionExists).toHaveBeenCalledWith(remote);
+    expect(status).toMatchObject({ isIndexed: false });
+  });
+
+  it("falls back to the legacy name when creating the alias fails", async () => {
+    const { repoPath, legacy } = await makeGitRepo();
+    const qdrant = makeQdrant(new Set([legacy]), new Map());
+    qdrant.createCollectionAlias.mockRejectedValue(new Error("alias rejected"));
+
+    const indexer = new CodeIndexer(qdrant as any, embeddings as any, config);
+    const stats = await indexer.indexCodebase(repoPath);
+
+    expect(qdrant.createCollectionAlias).toHaveBeenCalled();
+    expect(stats.status).toBe("completed");
+  });
+
+  it("keeps an existing target snapshot instead of overwriting it", async () => {
+    const { repoPath, legacy, remote } = await makeGitRepo();
+    stubbedHome = await mkdtemp(join(tmpdir(), "qdrant-mcp-home-"));
+    tempPaths.push(stubbedHome);
+    const snapshots = join(stubbedHome, ".qdrant-mcp", "snapshots");
+    await mkdir(snapshots, { recursive: true });
+    await writeFile(join(snapshots, `${legacy}.json`), '{"source":true}');
+    await writeFile(join(snapshots, `${remote}.json`), '{"target":true}');
+
+    const qdrant = makeQdrant(new Set([legacy]), new Map());
+    const indexer = new CodeIndexer(qdrant as any, embeddings as any, config);
+    await indexer.indexCodebase(repoPath);
+
+    await expect(readFile(join(snapshots, `${remote}.json`), "utf8")).resolves.toBe(
+      '{"target":true}'
+    );
+    stubbedHome = tmpdir();
+  });
+
+  it("warns but continues when the snapshot copy fails for a non-ENOENT reason", async () => {
+    const { repoPath, legacy, remote } = await makeGitRepo();
+    stubbedHome = await mkdtemp(join(tmpdir(), "qdrant-mcp-home-"));
+    tempPaths.push(stubbedHome);
+    const snapshots = join(stubbedHome, ".qdrant-mcp", "snapshots");
+    await mkdir(snapshots, { recursive: true });
+    // A directory where the source snapshot should be makes copyFile fail with EISDIR.
+    await mkdir(join(snapshots, `${legacy}.json`), { recursive: true });
+
+    const qdrant = makeQdrant(new Set([legacy]), new Map());
+    const indexer = new CodeIndexer(qdrant as any, embeddings as any, config);
+    const stats = await indexer.indexCodebase(repoPath);
+
+    expect(stats.status).toBe("completed");
+    expect(qdrant.createCollectionAlias).toHaveBeenCalledWith(remote, legacy);
+    stubbedHome = tmpdir();
   });
 });
