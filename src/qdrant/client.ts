@@ -137,6 +137,37 @@ export class QdrantManager {
     await this.client.deleteCollection(name);
   }
 
+  async createCollectionAlias(aliasName: string, collectionName: string): Promise<void> {
+    this.log.debug({ alias: aliasName, collection: collectionName }, "createCollectionAlias");
+    await this.client.updateCollectionAliases({
+      actions: [
+        {
+          create_alias: {
+            collection_name: collectionName,
+            alias_name: aliasName,
+          },
+        },
+      ],
+    });
+  }
+
+  async deleteCollectionAlias(aliasName: string): Promise<void> {
+    this.log.debug({ alias: aliasName }, "deleteCollectionAlias");
+    await this.client.updateCollectionAliases({
+      actions: [{ delete_alias: { alias_name: aliasName } }],
+    });
+  }
+
+  /**
+   * Resolve an alias to the collection it points at.
+   * Returns null when the name is a real collection rather than an alias.
+   */
+  async getAliasTarget(name: string): Promise<string | null> {
+    const { aliases } = await this.client.getAliases();
+    const match = aliases.find((alias) => alias.alias_name === name);
+    return match ? match.collection_name : null;
+  }
+
   async addPoints(
     collectionName: string,
     points: Array<{
