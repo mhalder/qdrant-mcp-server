@@ -24,9 +24,22 @@ import type { QdrantManager } from "../../src/qdrant/client.js";
 class MockQdrantManager implements Partial<QdrantManager> {
   private collections = new Map<string, any>();
   private points = new Map<string, any[]>();
+  private aliases = new Map<string, string>();
 
   async collectionExists(name: string): Promise<boolean> {
-    return this.collections.has(name);
+    return this.collections.has(name) || this.aliases.has(name);
+  }
+
+  async createCollectionAlias(aliasName: string, collectionName: string): Promise<void> {
+    this.aliases.set(aliasName, collectionName);
+  }
+
+  async deleteCollectionAlias(aliasName: string): Promise<void> {
+    this.aliases.delete(aliasName);
+  }
+
+  async getAliasTarget(name: string): Promise<string | null> {
+    return this.aliases.get(name) ?? null;
   }
 
   async createCollection(
