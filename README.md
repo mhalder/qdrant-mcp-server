@@ -1,5 +1,7 @@
 # Qdrant MCP Server
 
+> **Unmaintained:** This project is no longer maintained. Issues and pull requests will not be reviewed, and no new releases are planned. The last release was v3.3.5 (June 2026). You are welcome to fork the code.
+
 [![CI](https://github.com/mhalder/qdrant-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/mhalder/qdrant-mcp-server/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/mhalder/qdrant-mcp-server/branch/main/graph/badge.svg)](https://codecov.io/gh/mhalder/qdrant-mcp-server)
 
